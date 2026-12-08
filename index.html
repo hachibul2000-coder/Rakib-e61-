@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Family Card NID & Birth Certificate Scanner</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f4f6f9; color: #1f2937; padding: 12px; }
+    .container { max-width: 820px; margin: 0 auto; background: #fff; padding: 18px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    h1 { font-size: 1.3rem; margin: 0 0 4px; color: #0f172a; }
+    p.sub { margin: 0 0 16px; color: #4b5563; font-size: 0.9rem; }
+    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+    label { display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 5px; color: #334155; }
+    input, button { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.94rem; }
+    button { background: #2563eb; color: #fff; font-weight: 600; border: none; cursor: pointer; margin-top: 10px; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    button.secondary { background: #0f766e; }
+    button.secondary:hover { background: #115e59; }
+    button.clear-btn { background: #dc2626; }
+    button.clear-btn:hover { background: #b91c1c; }
+    button.small-btn { width: auto; padding: 8px 12px; font-size: 0.82rem; margin-top: 0; white-space: nowrap; }
+    button.copy-btn { background: #e2e8f0; color: #0f172a; }
+    button.copy-btn:active { background: #cbd5e1; }
+    button.copied { background: #16a34a !important; color: #fff !important; }
+    .api-row { display: flex; gap: 8px; align-items: center; }
+    .api-msg { font-size: 0.82rem; color: #15803d; font-weight: 600; margin-top: 6px; min-height: 18px; }
+    .action-row { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+    @media (min-width: 640px) {
+      .grid-2 { grid-template-columns: 1fr 1fr; }
+      .action-row { grid-template-columns: 2fr 1fr; }
+    }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .field-row { display: flex; gap: 6px; align-items: center; }
+    .preview-img { max-width: 100%; max-height: 250px; border-radius: 8px; margin-top: 10px; display: none; border: 1px solid #cbd5e1; }
+    .status { margin-top: 10px; font-size: 0.88rem; font-weight: 600; color: #2563eb; white-space: pre-line; word-break: break-word; }
+    .error-text { color: #dc2626; }
+    .badge { display: inline-block; background: #dbeafe; color: #1e40af; padding: 2px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.82rem; }
+    th, td { border: 1px solid #e2e8f0; padding: 7px; text-align: left; }
+    th { background: #f1f5f9; white-space: nowrap; }
+    .table-wrap { overflow-x: auto; }
+    footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 0.85rem; font-weight: 600; color: #475569; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>ফ্যামিলি কার্ড তথ্য সংগ্রহ টুল</h1>
+    <p class="sub">NID বা জন্ম সনদের ছবি তুলুন—বাংলা ও ইংরেজি নাম, পিতা-মাতার নাম, জন্ম তারিখ <span class="badge">DD/MM/YYYY</span>, NID ও জন্ম নিবন্ধন নম্বর আলাদা ঘরে চলে আসবে।</p>
+
+    <div class="box">
+      <label for="apiKey">Gemini API Key</label>
+      <div class="api-row">
+        <input type="text" id="apiKey" autocomplete="off" placeholder="AIzaSy... (এখানে কী পেস্ট করুন)" />
+        <button type="button" id="saveKeyBtn" class="small-btn secondary">সেভ করুন</button>
+        <button type="button" id="clearKeyBtn" class="small-btn clear-btn">মুছুন</button>
+      </div>
+      <div id="apiMsg" class="api-msg"></div>
+    </div>
+
+    <div class="box">
+      <label for="docImage">NID অথবা জন্ম সনদের ছবি তুলুন বা গ্যালারি থেকে দিন</label>
+      <input type="file" id="docImage" accept="image/*" capture="environment" />
+      <img id="preview" class="preview-img" alt="Document Preview" />
+      <button id="extractBtn" type="button">ছবি থেকে তথ্য বের করুন</button>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div class="box">
+      <div class="grid grid-2">
+        <div>
+          <label for="nameBn">নাম (বাংলা)</label>
+          <div class="field-row">
+            <input type="text" id="nameBn" placeholder="বাংলা নাম" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('nameBn', this)">কপি</button>
+          </div>
+        </div>
+        <div>
+          <label for="nameEn">নাম (ইংরেজি / English)</label>
+          <div class="field-row">
+            <input type="text" id="nameEn" placeholder="English Name" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('nameEn', this)">কপি</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="fatherBn">পিতার নাম (বাংলা)</label>
+          <div class="field-row">
+            <input type="text" id="fatherBn" placeholder="পিতার বাংলা নাম" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('fatherBn', this)">কপি</button>
+          </div>
+        </div>
+        <div>
+          <label for="fatherEn">পিতার নাম (ইংরেজি / English)</label>
+          <div class="field-row">
+            <input type="text" id="fatherEn" placeholder="Father's Name in English" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('fatherEn', this)">কপি</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="motherBn">মাতার নাম (বাংলা)</label>
+          <div class="field-row">
+            <input type="text" id="motherBn" placeholder="মাতার বাংলা নাম" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('motherBn', this)">কপি</button>
+          </div>
+        </div>
+        <div>
+          <label for="motherEn">মাতার নাম (ইংরেজি / English)</label>
+          <div class="field-row">
+            <input type="text" id="motherEn" placeholder="Mother's Name in English" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('motherEn', this)">কপি</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="nidNumber">এনআইডি নম্বর (১৩ ডিজিট হলে জন্ম সাল সামনে যুক্ত হবে)</label>
+          <div class="field-row">
+            <input type="text" id="nidNumber" placeholder="১০ / ১৩ / ১৭ ডিজিট NID" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('nidNumber', this)">কপি</button>
+          </div>
+        </div>
+        <div>
+          <label for="birthRegNumber">জন্ম নিবন্ধন নম্বর (Birth Reg. No.)</label>
+          <div class="field-row">
+            <input type="text" id="birthRegNumber" placeholder="১৭ ডিজিট জন্ম নিবন্ধন নম্বর" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('birthRegNumber', this)">কপি</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="dob">জন্ম তারিখ (DD/MM/YYYY)</label>
+          <div class="field-row">
+            <input type="text" id="dob" placeholder="DD/MM/YYYY" onclick="selectOnTap(this)" />
+            <button type="button" class="small-btn copy-btn" onclick="copyVal('dob', this)">কপি</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="secondary" onclick="addToRecord()">এই তথ্য নিচের তালিকায় যুক্ত করুন</button>
+        <button type="button" class="clear-btn" onclick="clearAllFields()">সব ঘর ক্লিয়ার করুন</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <label>সংগৃহীত তথ্যের তালিকা</label>
+      <div class="table-wrap">
+        <table id="recordsTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Name (BN)</th>
+              <th>Name (EN)</th>
+              <th>Father (BN)</th>
+              <th>Father (EN)</th>
+              <th>Mother (BN)</th>
+              <th>Mother (EN)</th>
+              <th>NID No.</th>
+              <th>Birth Reg. No.</th>
+              <th>DOB (DD/MM/YYYY)</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <button type="button" onclick="exportCSV()">Excel / CSV ফাইল ডাউনলোড করুন</button>
+    </div>
+
+    <footer>
+      Developed by Md Hachibul Islam Rakib(E61)
+    </footer>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "fc_gemini_api_key_v3";
+    const fieldIds = [
+      "nameBn", "nameEn",
+      "fatherBn", "fatherEn",
+      "motherBn", "motherEn",
+      "nidNumber", "birthRegNumber",
+      "dob"
+    ];
+
+    let base64Image = "";
+    let mimeType = "image/jpeg";
+    let memoryKey = "";
+    const records = [];
+
+    const apiKeyInput = document.getElementById("apiKey");
+    const apiMsg = document.getElementById("apiMsg");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const clearKeyBtn = document.getElementById("clearKeyBtn");
+    const extractBtn = document.getElementById("extractBtn");
+    const statusEl = document.getElementById("status");
+
+    function writeCookie(name, value, days = 365) {
+      try {
+        const d = new Date();
+        d.setTime(d.getTime() + days * 24 * 60 * 60 * 1000);
+        document.cookie = `${name}=${encodeURIComponent(value)};expires=${d.toUTCString()};path=/;SameSite=Lax`;
+      } catch (e) {}
+    }
+
+    function readCookie(name) {
+      try {
+        const prefix = name + "=";
+        const parts = document.cookie.split(";");
+        for (let p of parts) {
+          p = p.trim();
+          if (p.indexOf(prefix) === 0) {
+            return decodeURIComponent(p.substring(prefix.length));
+          }
+        }
+      } catch (e) {}
+      return "";
+    }
+
+    function saveApiKey(showNotice = false) {
+      const val = apiKeyInput.value.trim();
+      memoryKey = val;
+      let savedSomewhere = false;
+
+      try {
+        if (val) {
+          localStorage.setItem(STORAGE_KEY, val);
+        } else {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+        savedSomewhere = true;
+      } catch (e) {}
+
+      try {
+        if (val) {
+          sessionStorage.setItem(STORAGE_KEY, val);
+        } else {
+          sessionStorage.removeItem(STORAGE_KEY);
+        }
+        savedSomewhere = true;
+      } catch (e) {}
+
+      writeCookie(STORAGE_KEY, val, val ? 365 : -1);
+
+      if (showNotice) {
+        if (val) {
+          apiMsg.style.color = "#15803d";
+          apiMsg.textContent = savedSomewhere
+            ? "API Key সেভ হয়েছে! রিলোড করলেও থাকবে।"
+            : "API Key বর্তমান সেশনে সেভ হয়েছে।";
+        } else {
+          apiMsg.style.color = "#475569";
+          apiMsg.textContent = "API Key মুছে ফেলা হয়েছে।";
+        }
+      }
+    }
+
+    function loadSavedApiKey() {
+      let key = "";
+      try { key = localStorage.getItem(STORAGE_KEY) || ""; } catch (e) {}
+      if (!key) {
+        try { key = sessionStorage.getItem(STORAGE_KEY) || ""; } catch (e) {}
+      }
+      if (!key) {
+        key = readCookie(STORAGE_KEY) || "";
+      }
+      if (!key && memoryKey) {
+        key = memoryKey;
+      }
+      if (key) {
+        apiKeyInput.value = key;
+        memoryKey = key;
+        apiMsg.style.color = "#15803d";
+        apiMsg.textContent = "সংরক্ষিত API Key লোড হয়েছে।";
+      }
+    }
+
+    loadSavedApiKey();
+
+    apiKeyInput.addEventListener("input", () => saveApiKey(false));
+    apiKeyInput.addEventListener("change", () => saveApiKey(true));
+    saveKeyBtn.addEventListener("click", () => saveApiKey(true));
+    clearKeyBtn.addEventListener("click", () => {
+      apiKeyInput.value = "";
+      saveApiKey(true);
+    });
+
+    function toEnglishDigits(str) {
+      const bnDigits = "০১২৩৪৫৬৭৮৯";
+      return String(str || "").replace(/[০-৯]/g, d => String(bnDigits.indexOf(d)));
+    }
+
+    function extractBirthYear(dobStr) {
+      const cleaned = toEnglishDigits(dobStr).trim();
+      const match4 = cleaned.match(/\b(19\d{2}|20\d{2})\b/);
+      return match4 ? match4[1] : "";
+    }
+
+    function formatNidWithBirthYear(rawNid, dobStr) {
+      const digitsOnly = toEnglishDigits(rawNid).replace(/\D/g, "");
+      if (!digitsOnly) return "";
+      const birthYear = extractBirthYear(dobStr);
+      if (digitsOnly.length === 13 && birthYear && !digitsOnly.startsWith(birthYear)) {
+        return birthYear + digitsOnly;
+      }
+      return digitsOnly;
+    }
+
+    function readImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || "");
+          const parts = dataUrl.split(",");
+          if (parts.length < 2) {
+            reject(new Error("ছবি পড়া যায়নি।"));
+            return;
+          }
+          const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+          resolve({
+            dataUrl,
+            base64: parts[1],
+            mime: (mimeMatch && mimeMatch[1]) || file.type || "image/jpeg"
+          });
+        };
+        reader.onerror = () => reject(new Error("ফাইল রিড করতে সমস্যা হয়েছে।"));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById("docImage").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      statusEl.classList.remove("error-text");
+      statusEl.textContent = "ছবি লোড হচ্ছে...";
+      try {
+        const processed = await readImageFile(file);
+        base64Image = processed.base64;
+        mimeType = processed.mime;
+        const img = document.getElementById("preview");
+        img.src = processed.dataUrl;
+        img.style.display = "block";
+        statusEl.textContent = "ছবি প্রস্তুত! এবার 'ছবি থেকে তথ্য বের করুন' বাটনে চাপুন।";
+      } catch (err) {
+        statusEl.classList.add("error-text");
+        statusEl.textContent = "ছবি লোড করতে সমস্যা হয়েছে: " + err.message;
+      }
+    });
+
+    function parseJsonSafely(text) {
+      const cleaned = String(text || "")
+        .replace(/```json/gi, "")
+        .replace(/```/g, "")
+        .trim();
+      const firstBrace = cleaned.indexOf("{");
+      const lastBrace = cleaned.lastIndexOf("}");
+      const jsonStr = (firstBrace !== -1 && lastBrace !== -1)
+        ? cleaned.slice(firstBrace, lastBrace + 1)
+        : cleaned;
+      return JSON.parse(jsonStr);
+    }
+
+    async function callGeminiWithFallback(apiKey, payload) {
+      const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"];
+      let lastError = "";
+
+      for (const model of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          return data;
+        }
+        lastError = data?.error?.message || `HTTP ${res.status}`;
+        if (res.status === 400 && /API key not valid/i.test(lastError)) {
+          throw new Error("API Key সঠিক নয় (API key not valid)।");
+        }
+      }
+      throw new Error(lastError || "Gemini API থেকে উত্তর আসেনি।");
+    }
+
+    extractBtn.addEventListener("click", async () => {
+      saveApiKey(false);
+      const apiKey = apiKeyInput.value.trim();
+
+      if (!base64Image) {
+        statusEl.classList.add("error-text");
+        statusEl.textContent = "আগে একটি NID বা জন্ম সনদের ছবি তুলুন বা গ্যালারি থেকে সিলেক্ট করুন।";
+        return;
+      }
+      if (!apiKey) {
+        statusEl.classList.add("error-text");
+        statusEl.textContent = "আগে Gemini API Key বসিয়ে 'সেভ করুন' চাপুন।";
+        return;
+      }
+
+      extractBtn.disabled = true;
+      statusEl.classList.remove("error-text");
+      statusEl.textContent = "ছবি থেকে তথ্য বের করা হচ্ছে... অপেক্ষা করুন।";
+
+      const prompt = `
+        Extract details from this Bangladeshi NID card or Birth Certificate image.
+        Return ONLY valid JSON (no markdown, no extra text) with these exact keys:
+        {
+          "name_bn": "",
+          "name_en": "",
+          "father_bn": "",
+          "father_en": "",
+          "mother_bn": "",
+          "mother_en": "",
+          "nid_number": "",
+          "birth_reg_number": "",
+          "dob": ""
+        }
+        Rules:
+        1. Provide both Bengali and English names for person ("name_bn", "name_en"), father ("father_bn", "father_en"), and mother ("mother_bn", "mother_en"). If only one language is on the image, transliterate accurately into the other language as well.
+        2. "nid_number": English digits only. If it has 13 digits, prepend the 4-digit birth year (YYYY) so it becomes 17 digits. "" if not present.
+        3. "birth_reg_number": English digits only. "" if not present.
+        4. "dob": strictly DD/MM/YYYY format (example: 05/09/1995) using English digits.
+      `;
+
+      const payload = {
+        contents: [{
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: mimeType, data: base64Image } }
+          ]
+        }]
+      };
+
+      try {
+        const data = await callGeminiWithFallback(apiKey, payload);
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (!rawText) {
+          throw new Error("ছবি থেকে কোনো টেক্সট পাওয়া যায়নি। আরও স্পষ্ট ছবি দিয়ে চেষ্টা করুন।");
+        }
+
+        const parsed = parseJsonSafely(rawText);
+        const dobVal = toEnglishDigits(parsed.dob || "").trim();
+        const formattedNid = formatNidWithBirthYear(parsed.nid_number || "", dobVal);
+        const formattedBirthReg = toEnglishDigits(parsed.birth_reg_number || "").replace(/\D/g, "");
+
+        document.getElementById("nameBn").value = parsed.name_bn || "";
+        document.getElementById("nameEn").value = parsed.name_en || "";
+        document.getElementById("fatherBn").value = parsed.father_bn || "";
+        document.getElementById("fatherEn").value = parsed.father_en || "";
+        document.getElementById("motherBn").value = parsed.mother_bn || "";
+        document.getElementById("motherEn").value = parsed.mother_en || "";
+        document.getElementById("nidNumber").value = formattedNid;
+        document.getElementById("birthRegNumber").value = formattedBirthReg;
+        document.getElementById("dob").value = dobVal;
+
+        statusEl.classList.remove("error-text");
+        statusEl.textContent = "তথ্য চলে এসেছে! বানান মিলিয়ে নিয়ে কপি বা তালিকায় যুক্ত করুন।";
+      } catch (err) {
+        console.error(err);
+        statusEl.classList.add("error-text");
+        statusEl.textContent = "এরর: " + (err.message || "কাজটি সম্পন্ন করা যায়নি।");
+      } finally {
+        extractBtn.disabled = false;
+      }
+    });
+
+    function selectOnTap(inputEl) {
+      if (inputEl.value) {
+        inputEl.select();
+      }
+    }
+
+    async function copyVal(id, btn) {
+      const el = document.getElementById(id);
+      if (!el.value) return;
+      el.select();
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(el.value);
+        } else {
+          document.execCommand("copy");
+        }
+      } catch (e) {
+        document.execCommand("copy");
+      }
+      const oldText = btn.textContent;
+      btn.textContent = "কপি হয়েছে ✓";
+      btn.classList.add("copied");
+      setTimeout(() => {
+        btn.textContent = oldText;
+        btn.classList.remove("copied");
+      }, 1200);
+    }
+
+    function clearAllFields() {
+      fieldIds.forEach((id) => {
+        document.getElementById(id).value = "";
+      });
+      document.getElementById("docImage").value = "";
+      base64Image = "";
+      const preview = document.getElementById("preview");
+      preview.src = "";
+      preview.style.display = "none";
+      statusEl.classList.remove("error-text");
+      statusEl.textContent = "সব ঘর ক্লিয়ার করা হয়েছে।";
+    }
+
+    function addToRecord() {
+      const dobVal = document.getElementById("dob").value.trim();
+      const nidVal = formatNidWithBirthYear(document.getElementById("nidNumber").value.trim(), dobVal);
+      document.getElementById("nidNumber").value = nidVal;
+
+      const row = {
+        nameBn: document.getElementById("nameBn").value.trim(),
+        nameEn: document.getElementById("nameEn").value.trim(),
+        fatherBn: document.getElementById("fatherBn").value.trim(),
+        fatherEn: document.getElementById("fatherEn").value.trim(),
+        motherBn: document.getElementById("motherBn").value.trim(),
+        motherEn: document.getElementById("motherEn").value.trim(),
+        nid: nidVal,
+        birthReg: document.getElementById("birthRegNumber").value.trim(),
+        dob: dobVal
+      };
+      if (!row.nameBn && !row.nameEn && !row.nid && !row.birthReg) return;
+      records.push(row);
+      renderTable();
+    }
+
+    function renderTable() {
+      const tbody = document.querySelector("#recordsTable tbody");
+      tbody.innerHTML = "";
+      records.forEach((r, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td>${escapeHtml(r.nameBn)}</td>
+          <td>${escapeHtml(r.nameEn)}</td>
+          <td>${escapeHtml(r.fatherBn)}</td>
+          <td>${escapeHtml(r.fatherEn)}</td>
+          <td>${escapeHtml(r.motherBn)}</td>
+          <td>${escapeHtml(r.motherEn)}</td>
+          <td>${escapeHtml(r.nid)}</td>
+          <td>${escapeHtml(r.birthReg)}</td>
+          <td>${escapeHtml(r.dob)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, m => ({
+        "&": "&", "<": "<", ">": ">", '"': """, "'": "'"
+      }[m]));
+    }
+
+    function exportCSV() {
+      if (!records.length) return;
+      const headers = [
+        "Serial", "Name (BN)", "Name (EN)",
+        "Father (BN)", "Father (EN)",
+        "Mother (BN)", "Mother (EN)",
+        "NID Number", "Birth Reg. Number", "DOB (DD/MM/YYYY)"
+      ];
+      const lines = [headers.join(",")];
+      records.forEach((r, i) => {
+        const vals = [
+          i + 1, r.nameBn, r.nameEn,
+          r.fatherBn, r.fatherEn,
+          r.motherBn, r.motherEn,
+          r.nid, r.birthReg, r.dob
+        ].map(v => `"${String(v || "").replace(/"/g, '""')}"`);
+        lines.push(vals.join(","));
+      });
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "family-card-records.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>
